@@ -6,6 +6,7 @@ import { loadConfig, type AppConfig } from './env';
 import { createLogger, silentLogger, type Logger } from './lib/logger';
 import { createAuthMiddleware } from './middleware/auth';
 import { AuthService } from './modules/auth/auth.service';
+import { ChatService } from './modules/chat/chat.service';
 import { LiveHub } from './modules/live/ws-hub';
 import { ensureDemoMatch, MatchService } from './modules/matches/match.service';
 import { PredictionService } from './modules/predictions/prediction.service';
@@ -39,6 +40,7 @@ export interface KrikbuzzServer {
   authMiddleware: ReturnType<typeof createAuthMiddleware>;
   matchService: MatchService;
   predictionService: PredictionService;
+  chatService: ChatService;
   simulator: Simulator;
   hub: LiveHub;
   started: boolean;
@@ -61,6 +63,13 @@ export async function createKrikbuzzServer(options: CreateServerOptions = {}): P
   const authMiddleware = createAuthMiddleware(auth);
   const matchService = new MatchService(prisma, config);
   const predictionService = new PredictionService(prisma, matchService);
+  const chatService = new ChatService({
+    prisma,
+    config,
+    logger: logger.child({ component: 'chat' }),
+    matchService,
+    backend,
+  });
 
   const simulator = new Simulator({
     prisma,
@@ -69,7 +78,17 @@ export async function createKrikbuzzServer(options: CreateServerOptions = {}): P
     logger,
   });
   const hub = new LiveHub({ matchService, backend, config, logger });
-  const app = createApp({ prisma, config, logger, auth, authMiddleware, matchService, predictionService });
+  const app = createApp({
+    prisma,
+    config,
+    logger,
+    auth,
+    authMiddleware,
+    matchService,
+    predictionService,
+    backend,
+    chatService,
+  });
   const httpServer = createHttpServer(app);
 
   let started = false;
@@ -86,6 +105,7 @@ export async function createKrikbuzzServer(options: CreateServerOptions = {}): P
     authMiddleware,
     matchService,
     predictionService,
+    chatService,
     simulator,
     hub,
     get started() {

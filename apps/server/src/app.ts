@@ -8,10 +8,13 @@ import { createErrorHandler, notFoundHandler } from './middleware/error';
 import { createAuthMiddleware, type AuthMiddleware } from './middleware/auth';
 import { createAuthRouter } from './modules/auth/auth.routes';
 import type { AuthService } from './modules/auth/auth.service';
+import { createChatRouter } from './modules/chat/chat.routes';
+import { ChatService } from './modules/chat/chat.service';
 import { createMatchRouter } from './modules/matches/match.routes';
 import type { MatchService } from './modules/matches/match.service';
 import { createPredictionRouter } from './modules/predictions/prediction.routes';
 import { PredictionService } from './modules/predictions/prediction.service';
+import { MemoryRealtimeBackend, type RealtimeBackend } from './realtime';
 
 export interface AppDependencies {
   prisma: PrismaClient;
@@ -21,11 +24,17 @@ export interface AppDependencies {
   authMiddleware: AuthMiddleware;
   matchService: MatchService;
   predictionService?: PredictionService;
+  backend?: RealtimeBackend;
+  chatService?: ChatService;
 }
 
 export function createApp(deps: AppDependencies): Express {
   const { prisma, config, logger, auth, authMiddleware, matchService } = deps;
+  const backend = deps.backend ?? new MemoryRealtimeBackend();
   const predictionService = deps.predictionService ?? new PredictionService(prisma, matchService);
+  const chatService =
+    deps.chatService ??
+    new ChatService({ prisma, config, logger: logger.child({ component: 'chat' }), matchService, backend });
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -46,6 +55,7 @@ export function createApp(deps: AppDependencies): Express {
 
   app.use('/api/auth', createAuthRouter(auth, authMiddleware));
   app.use('/api/matches/:matchId/predictions', createPredictionRouter(predictionService, authMiddleware));
+  app.use('/api/matches/:matchId/chat', createChatRouter(chatService, authMiddleware));
   app.use('/api/matches', createMatchRouter(matchService));
 
   // Admin-only diagnostic endpoint. Also proves role enforcement for every
