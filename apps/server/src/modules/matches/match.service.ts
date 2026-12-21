@@ -164,6 +164,15 @@ export class MatchService {
     return rows.map((row) => toBallWithCommentary(row, def));
   }
 
+  /** Every ball in seq order with commentary, used to rebuild replay payloads. */
+  async getAllBallsWithCommentary(matchId: string): Promise<PrismaBallWithCommentary[]> {
+    return this.prisma.ball.findMany({
+      where: { matchId },
+      orderBy: { seq: 'asc' },
+      include: { commentary: true },
+    });
+  }
+
   /** Ascending balls after a sequence number, used by WebSocket replay. */
   async getBallsAfter(matchId: string, sinceSeq: number, limit?: number): Promise<PrismaBallWithCommentary[]> {
     return this.prisma.ball.findMany({
