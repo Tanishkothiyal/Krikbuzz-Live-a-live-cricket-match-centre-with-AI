@@ -53,17 +53,29 @@ function windowLabel(loopNo: number, innings: 1 | 2, overNo: number): string {
 }
 
 /**
- * The prediction window is always for the next over to be bowled inside the
- * current loop. It opens as soon as the previous over starts (or at an innings
- * / loop boundary) and closes when the target over's first ball is bowled.
+ * The prediction window is always for the next over to be bowled. It opens as
+ * soon as the previous over starts (or at an innings / loop boundary) and
+ * closes when the target over's first ball is bowled.
  *
  * - During over 6 of innings 1 the target is innings 2, over 1.
  * - During the final over of innings 2 there is no next over in this loop.
+ * - Once a loop is complete the window rolls to over 1 of the next loop; the
+ *   simulator creates that loop and bowls its first ball on the next tick.
  * - If an innings ends early, the server voids predictions for the over that
  *   never happened (see simulator service).
  */
 export function getActivePredictionWindow(scorecard: MatchScorecard): PredictionWindow | null {
-  if (scorecard.completed) return null;
+  if (scorecard.completed) {
+    return {
+      loopNo: scorecard.loopNo + 1,
+      innings: 1,
+      overNo: 1,
+      ballsUntilLock: 0,
+      phase: 'LOOP_START',
+      label: windowLabel(scorecard.loopNo + 1, 1, 1),
+      options: PREDICTION_OPTIONS,
+    };
+  }
   const inningsNo = scorecard.currentInningsNo;
   const inn = scorecard.current;
   const maxOvers = scorecard.oversPerInnings;

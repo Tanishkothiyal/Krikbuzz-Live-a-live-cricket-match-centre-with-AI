@@ -6,6 +6,7 @@ import { parseConfig } from '../../src/env';
 import { silentLogger } from '../../src/lib/logger';
 import { createAuthMiddleware } from '../../src/middleware/auth';
 import { AuthService } from '../../src/modules/auth/auth.service';
+import { MatchService } from '../../src/modules/matches/match.service';
 import { createTestPrisma, getTestDatabaseUrl, resetDatabase } from '../helpers/db';
 
 describe('Phase 1 contract — auth & roles', () => {
@@ -29,7 +30,8 @@ describe('Phase 1 contract — auth & roles', () => {
     });
     auth = new AuthService(prisma, config, silentLogger);
     const authMiddleware = createAuthMiddleware(auth);
-    app = createApp({ prisma, config, logger: silentLogger, auth, authMiddleware });
+    const matchService = new MatchService(prisma, config);
+    app = createApp({ prisma, config, logger: silentLogger, auth, authMiddleware, matchService });
   });
 
   beforeEach(async () => {

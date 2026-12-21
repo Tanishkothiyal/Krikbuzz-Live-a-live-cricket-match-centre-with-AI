@@ -8,6 +8,8 @@ import { createErrorHandler, notFoundHandler } from './middleware/error';
 import { createAuthMiddleware, type AuthMiddleware } from './middleware/auth';
 import { createAuthRouter } from './modules/auth/auth.routes';
 import type { AuthService } from './modules/auth/auth.service';
+import { createMatchRouter } from './modules/matches/match.routes';
+import type { MatchService } from './modules/matches/match.service';
 
 export interface AppDependencies {
   prisma: PrismaClient;
@@ -15,10 +17,11 @@ export interface AppDependencies {
   logger: Logger;
   auth: AuthService;
   authMiddleware: AuthMiddleware;
+  matchService: MatchService;
 }
 
 export function createApp(deps: AppDependencies): Express {
-  const { prisma, config, logger, auth, authMiddleware } = deps;
+  const { prisma, config, logger, auth, authMiddleware, matchService } = deps;
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -38,6 +41,7 @@ export function createApp(deps: AppDependencies): Express {
   app.get('/api/health', health);
 
   app.use('/api/auth', createAuthRouter(auth, authMiddleware));
+  app.use('/api/matches', createMatchRouter(matchService));
 
   // Admin-only diagnostic endpoint. Also proves role enforcement for every
   // admin surface added later.

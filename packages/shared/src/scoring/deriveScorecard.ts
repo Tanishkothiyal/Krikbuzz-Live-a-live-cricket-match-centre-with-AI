@@ -454,7 +454,7 @@ function applyDelivery(w: InningsWorking, match: MatchDef, ball: BallRecord): Ba
   }
 
   const completed = inningsComplete(w, match);
-  w.overSummaries.push({
+  const summary: OverSummary = {
     overNo: w.overNo,
     runs: w.currentOverBalls.reduce((sum, b) => sum + b.totalRuns, 0),
     wickets: w.currentOverBalls.filter((b) => b.isWicket).length,
@@ -462,7 +462,13 @@ function applyDelivery(w: InningsWorking, match: MatchDef, ball: BallRecord): Ba
     complete: overComplete || completed,
     bowlerId: w.currentOverBalls[0]?.bowlerId ?? ball.bowlerId,
     balls: [...w.currentOverBalls],
-  });
+  };
+  const lastSummary = w.overSummaries[w.overSummaries.length - 1];
+  if (lastSummary && lastSummary.overNo === w.overNo) {
+    w.overSummaries[w.overSummaries.length - 1] = summary;
+  } else {
+    w.overSummaries.push(summary);
+  }
 
   if (overComplete) {
     if (bowler.overRunsConceded === 0) bowler.card.maidens += 1;
