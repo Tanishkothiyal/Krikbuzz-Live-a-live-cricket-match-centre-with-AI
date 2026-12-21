@@ -8,6 +8,7 @@ import { createAuthMiddleware } from './middleware/auth';
 import { AuthService } from './modules/auth/auth.service';
 import { LiveHub } from './modules/live/ws-hub';
 import { ensureDemoMatch, MatchService } from './modules/matches/match.service';
+import { PredictionService } from './modules/predictions/prediction.service';
 import { Simulator } from './modules/simulator/simulator';
 import {
   MemoryRealtimeBackend,
@@ -37,6 +38,7 @@ export interface KrikbuzzServer {
   auth: AuthService;
   authMiddleware: ReturnType<typeof createAuthMiddleware>;
   matchService: MatchService;
+  predictionService: PredictionService;
   simulator: Simulator;
   hub: LiveHub;
   started: boolean;
@@ -58,6 +60,7 @@ export async function createKrikbuzzServer(options: CreateServerOptions = {}): P
   const auth = new AuthService(prisma, config, logger.child({ component: 'auth' }));
   const authMiddleware = createAuthMiddleware(auth);
   const matchService = new MatchService(prisma, config);
+  const predictionService = new PredictionService(prisma, matchService);
 
   const simulator = new Simulator({
     prisma,
@@ -66,7 +69,7 @@ export async function createKrikbuzzServer(options: CreateServerOptions = {}): P
     logger,
   });
   const hub = new LiveHub({ matchService, backend, config, logger });
-  const app = createApp({ prisma, config, logger, auth, authMiddleware, matchService });
+  const app = createApp({ prisma, config, logger, auth, authMiddleware, matchService, predictionService });
   const httpServer = createHttpServer(app);
 
   let started = false;
@@ -82,6 +85,7 @@ export async function createKrikbuzzServer(options: CreateServerOptions = {}): P
     auth,
     authMiddleware,
     matchService,
+    predictionService,
     simulator,
     hub,
     get started() {

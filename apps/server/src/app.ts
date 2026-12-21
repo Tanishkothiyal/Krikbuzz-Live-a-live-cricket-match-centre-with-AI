@@ -10,6 +10,8 @@ import { createAuthRouter } from './modules/auth/auth.routes';
 import type { AuthService } from './modules/auth/auth.service';
 import { createMatchRouter } from './modules/matches/match.routes';
 import type { MatchService } from './modules/matches/match.service';
+import { createPredictionRouter } from './modules/predictions/prediction.routes';
+import { PredictionService } from './modules/predictions/prediction.service';
 
 export interface AppDependencies {
   prisma: PrismaClient;
@@ -18,10 +20,12 @@ export interface AppDependencies {
   auth: AuthService;
   authMiddleware: AuthMiddleware;
   matchService: MatchService;
+  predictionService?: PredictionService;
 }
 
 export function createApp(deps: AppDependencies): Express {
   const { prisma, config, logger, auth, authMiddleware, matchService } = deps;
+  const predictionService = deps.predictionService ?? new PredictionService(prisma, matchService);
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -41,6 +45,7 @@ export function createApp(deps: AppDependencies): Express {
   app.get('/api/health', health);
 
   app.use('/api/auth', createAuthRouter(auth, authMiddleware));
+  app.use('/api/matches/:matchId/predictions', createPredictionRouter(predictionService, authMiddleware));
   app.use('/api/matches', createMatchRouter(matchService));
 
   // Admin-only diagnostic endpoint. Also proves role enforcement for every

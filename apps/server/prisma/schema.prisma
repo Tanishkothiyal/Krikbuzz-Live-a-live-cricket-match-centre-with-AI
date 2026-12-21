@@ -99,9 +99,11 @@ model Match {
 }
 
 /// Cursor for the single-writer simulator. `lastSeq` never resets, even when
-/// `currentLoopNo` increments. `currentLoopNo` is always the loop of the NEXT
-/// ball to be bowled (a new loop row is created in the same transaction as the
-/// final ball of the previous loop).
+/// `currentLoopNo` increments. `currentLoopNo` is the loop currently on screen:
+/// after the final ball it stays on the completed loop during the short break
+/// so the final score remains visible, then increments on the next tick as the
+/// next loop's first ball is bowled. While it points at a completed loop, the
+/// active prediction window already targets over 1 of `currentLoopNo + 1`.
 model MatchState {
   matchId        String   @id
   match          Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
