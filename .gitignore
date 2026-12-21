@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+apps/server/prisma/dev.db*
+apps/server/.data/
+apps/web/.vite/
+playwright-report/
+test-results/
+*.tsbuildinfo

@@ -1,0 +1,230 @@
+// Krikbuzz Live — PostgreSQL schema (Prisma)
+// Every number on screen is derived from `Ball` rows; `MatchState` only holds
+// the simulator cursor and prediction/chat rows hold fan interaction.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  FAN
+  ADMIN
+}
+
+enum LoopStatus {
+  ACTIVE
+  COMPLETED
+}
+
+enum ExtraType {
+  NONE
+  WIDE
+  NO_BALL
+  BYE
+  LEG_BYE
+}
+
+enum WicketType {
+  BOWLED
+  CAUGHT
+  LBW
+  STUMPED
+  RUN_OUT
+  HIT_WICKET
+}
+
+enum PredictionBucket {
+  LOW
+  MID
+  HIGH
+}
+
+enum PredictionStatus {
+  OPEN
+  LOCKED
+  SCORED
+  VOID
+}
+
+enum CommentarySource {
+  AI
+  TEMPLATE
+}
+
+enum CommentaryStatus {
+  PENDING
+  READY
+  FAILED
+}
+
+enum SummarySource {
+  AI
+  TEMPLATE
+}
+
+model User {
+  id           String       @id @default(uuid())
+  email        String       @unique
+  username     String       @unique
+  passwordHash String
+  role         Role         @default(FAN)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  predictions  Prediction[]
+  messages     ChatMessage[]
+}
+
+model Match {
+  id             String           @id
+  name           String
+  venue          String
+  oversPerInnings Int
+  ballsPerOver   Int
+  teamAId        String
+  teamBId        String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  state          MatchState?
+  loops          MatchLoop[]
+  balls          Ball[]
+  predictions    Prediction[]
+  chatMessages   ChatMessage[]
+  summaries      InningsSummary[]
+}
+
+/// Cursor for the single-writer simulator. `lastSeq` never resets, even when
+/// `currentLoopNo` increments. `currentLoopNo` is always the loop of the NEXT
+/// ball to be bowled (a new loop row is created in the same transaction as the
+/// final ball of the previous loop).
+model MatchState {
+  matchId        String   @id
+  match          Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  currentLoopNo  Int      @default(1)
+  lastSeq        Int      @default(0)
+  updatedAt      DateTime @updatedAt
+}
+
+model MatchLoop {
+  id         String     @id @default(uuid())
+  matchId    String
+  match      Match      @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  loopNo     Int
+  status     LoopStatus @default(ACTIVE)
+  startedAt  DateTime   @default(now())
+  endedAt    DateTime?
+  result     String?
+  winnerTeamId String?
+
+  @@unique([matchId, loopNo])
+  @@index([matchId, status])
+}
+
+/// Raw delivery. `seq` is a per-match integer that never resets. Only legal
+/// deliveries increment the over; wides and no-balls carry a null `legalBall`.
+/// `extraRuns` includes the wide/no-ball penalty and any byes/leg byes.
+model Ball {
+  id                String          @id @default(uuid())
+  matchId           String
+  match             Match           @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  seq               Int
+  loopNo            Int
+  innings           Int
+  overNo            Int
+  deliveryNo        Int
+  legalBall         Int?
+  strikerId         String
+  nonStrikerId      String
+  bowlerId          String
+  runsBat           Int             @default(0)
+  extraRuns         Int             @default(0)
+  extraType         ExtraType       @default(NONE)
+  isWicket          Boolean         @default(false)
+  wicketType        WicketType?
+  dismissedPlayerId String?
+  createdAt         DateTime        @default(now())
+  commentary        BallCommentary?
+
+  @@unique([matchId, seq])
+  @@index([matchId, loopNo, innings, overNo])
+  @@index([matchId, loopNo, seq])
+}
+
+model BallCommentary {
+  id        String           @id @default(uuid())
+  matchId   String
+  ballSeq   Int
+  loopNo    Int
+  text      String?
+  source    CommentarySource?
+  status    CommentaryStatus @default(PENDING)
+  error     String?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  ball      Ball             @relation(fields: [matchId, ballSeq], references: [matchId, seq], onDelete: Cascade)
+
+  @@unique([matchId, ballSeq])
+  @@index([matchId, loopNo, ballSeq])
+  @@index([matchId, status])
+}
+
+/// One prediction per fan per match + loop + innings + over. `OPEN` may be
+/// changed until the target over's first delivery; the simulator locks it in
+/// the same transaction as that delivery. Scoring only touches `LOCKED` rows,
+/// which makes settlement idempotent.
+model Prediction {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  matchId   String
+  match     Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  loopNo    Int
+  innings   Int
+  overNo    Int
+  bucket    PredictionBucket
+  status    PredictionStatus @default(OPEN)
+  lockedAt  DateTime?
+  points    Int?
+  scoredAt  DateTime?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@unique([userId, matchId, loopNo, innings, overNo])
+  @@index([matchId, loopNo, innings, overNo, status])
+  @@index([matchId, status])
+  @@index([matchId, userId])
+}
+
+model ChatMessage {
+  id        String   @id @default(uuid())
+  matchId   String
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body      String   @db.VarChar(280)
+  createdAt DateTime @default(now())
+
+  @@index([matchId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model InningsSummary {
+  id         String        @id @default(uuid())
+  matchId    String
+  match      Match         @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  loopNo     Int
+  innings    Int
+  summary    String
+  highlights Json
+  stats      Json
+  source     SummarySource @default(TEMPLATE)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@unique([matchId, loopNo, innings])
+}

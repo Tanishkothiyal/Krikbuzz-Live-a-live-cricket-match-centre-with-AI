@@ -1,0 +1,34 @@
+{
+  "name": "krikbuzz-live",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Krikbuzz Live — a mobile-first, real-time cricket match centre with AI.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c green,cyan \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "npm run dev -w @krikbuzz/server",
+    "dev:web": "npm run dev -w @krikbuzz/web",
+    "build": "npm run build -w @krikbuzz/server && npm run build -w @krikbuzz/web",
+    "start": "npm run start -w @krikbuzz/server",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test -w @krikbuzz/server && npm run test -w @krikbuzz/web",
+    "test:unit": "npm run test:unit -w @krikbuzz/server && npm run test -w @krikbuzz/web",
+    "test:contract": "npm run test:contract -w @krikbuzz/server",
+    "test:load": "npm run test:load -w @krikbuzz/server",
+    "db:generate": "npm run db:generate -w @krikbuzz/server",
+    "db:migrate": "npm run db:migrate -w @krikbuzz/server",
+    "db:seed": "npm run db:seed -w @krikbuzz/server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
