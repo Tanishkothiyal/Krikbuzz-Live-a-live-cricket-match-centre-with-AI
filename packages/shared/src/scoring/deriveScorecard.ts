@@ -441,7 +441,9 @@ function applyDelivery(w: InningsWorking, match: MatchDef, ball: BallRecord): Ba
       battingTeamId: w.battingTeamId,
       bowlingTeamId: w.bowlingTeamId,
       overNo: w.overNo,
-      deliveryNo: w.deliveryInOver,
+      // w.deliveryInOver is 0-based while the ball is being processed; the
+      // public ball view is always 1-based (first ball of the over = x.1).
+      deliveryNo: w.deliveryInOver + 1,
       legalBall: legalBallForView,
     },
   );
