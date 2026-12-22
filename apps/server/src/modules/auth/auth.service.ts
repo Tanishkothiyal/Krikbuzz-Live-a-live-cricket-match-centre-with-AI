@@ -27,6 +27,7 @@ export function toPublicUser(user: User): PublicUser {
     id: user.id,
     email: user.email,
     username: user.username,
+    name: user.username,
     role: user.role,
     createdAt: user.createdAt.toISOString(),
   };

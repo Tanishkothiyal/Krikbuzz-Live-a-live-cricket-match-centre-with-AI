@@ -333,7 +333,11 @@ export interface ChatMessageDTO {
   matchId: string;
   userId: string;
   username: string;
+  /** Display-name alias returned by the account endpoints. */
+  name?: string;
   body: string;
+  /** Contract alias for the message text. */
+  text?: string;
   createdAt: string;
 }
 
@@ -361,6 +365,7 @@ export interface PublicUser {
   id: string;
   email: string;
   username: string;
+  name?: string;
   role: 'FAN' | 'ADMIN';
   createdAt: string;
 }

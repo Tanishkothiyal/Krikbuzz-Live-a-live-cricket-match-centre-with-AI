@@ -9,7 +9,11 @@ export function createAuthRouter(auth: AuthService, middleware: AuthMiddleware):
 
   router.post('/signup', async (req, res) => {
     const input = signupSchema.parse(req.body ?? {});
-    const result = await auth.signup(input);
+    const result = await auth.signup({
+      email: input.email,
+      password: input.password,
+      username: input.username ?? input.name!,
+    });
     res.status(201).json(result);
   });
 

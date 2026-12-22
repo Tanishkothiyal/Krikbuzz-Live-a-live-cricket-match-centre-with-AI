@@ -20,6 +20,7 @@ export function chatMessageToDTO(row: PrismaChatMessageWithUser): ChatMessageDTO
     userId: row.userId,
     username: row.user.username,
     body: row.body,
+    text: row.body,
     createdAt: row.createdAt.toISOString(),
   };
 }

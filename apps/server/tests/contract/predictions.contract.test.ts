@@ -4,6 +4,7 @@ import type { PrismaClient } from '@prisma/client';
 import {
   bucketForRuns,
   scorePrediction,
+  toApiPredictionBucket,
   type PredictionBucket,
 } from '@krikbuzz/shared';
 import { createApp } from '../../src/app';
@@ -35,11 +36,17 @@ describe('Phase 5 contract — predictions, locking, scoring & leaderboard', () 
     return { token: res.body.token, user: res.body.user };
   }
 
-  function submitPick(fan: TestFan, overNo: number, bucket: PredictionBucket, innings: 1 | 2 = 1, loopNo = 1) {
+  function submitPick(
+    fan: TestFan,
+    overNo: number,
+    bucket: PredictionBucket,
+    innings: 1 | 2 = 1,
+    extra: Record<string, unknown> = {},
+  ) {
     return request(app)
       .post('/api/matches/demo/predictions')
       .set('Authorization', `Bearer ${fan.token}`)
-      .send({ loopNo, innings, overNo, bucket });
+      .send({ innings, over: overNo, bucket: toApiPredictionBucket(bucket), ...extra });
   }
 
   beforeAll(async () => {
@@ -92,7 +99,10 @@ describe('Phase 5 contract — predictions, locking, scoring & leaderboard', () 
       .set('Authorization', `Bearer ${fan.token}`)
       .expect(404);
 
-    const badBucket = await submitPick(fan, 1, 'HUGE' as PredictionBucket);
+    const badBucket = await request(app)
+      .post('/api/matches/demo/predictions')
+      .set('Authorization', `Bearer ${fan.token}`)
+      .send({ innings: 1, over: 1, bucket: 'HUGE' });
     expect(badBucket.status).toBe(400);
     expect(badBucket.body.error.code).toBe('VALIDATION_ERROR');
 
@@ -103,7 +113,7 @@ describe('Phase 5 contract — predictions, locking, scoring & leaderboard', () 
     const badInnings = await request(app)
       .post('/api/matches/demo/predictions')
       .set('Authorization', `Bearer ${fan.token}`)
-      .send({ loopNo: 1, innings: 3, overNo: 1, bucket: 'LOW' })
+      .send({ innings: 3, over: 1, bucket: '0-5' })
       .expect(400);
     expect(badInnings.body.error.code).toBe('VALIDATION_ERROR');
 
@@ -125,6 +135,11 @@ describe('Phase 5 contract — predictions, locking, scoring & leaderboard', () 
       ballsUntilLock: 0,
       phase: 'LOOP_START',
     });
+    expect(initial.body.window.options.map((option: { bucket: string }) => option.bucket)).toEqual([
+      '0-5',
+      '6-10',
+      '11+',
+    ]);
     expect(initial.body.myPrediction).toBeNull();
     expect(initial.body.lastResult).toBeNull();
     expect(initial.body.leaderboard).toEqual({ top: [], me: null });
@@ -136,7 +151,7 @@ describe('Phase 5 contract — predictions, locking, scoring & leaderboard', () 
       loopNo: 1,
       innings: 1,
       overNo: 1,
-      bucket: 'LOW',
+      bucket: '0-5',
       status: 'OPEN',
       points: null,
       lockedAt: null,
@@ -148,7 +163,7 @@ describe('Phase 5 contract — predictions, locking, scoring & leaderboard', () 
 
     const changed = await submitPick(fan, 1, 'HIGH');
     expect(changed.status).toBe(200);
-    expect(changed.body.prediction).toMatchObject({ id: first.body.prediction.id, bucket: 'HIGH', status: 'OPEN' });
+    expect(changed.body.prediction).toMatchObject({ id: first.body.prediction.id, bucket: '11+', status: 'OPEN' });
 
     const stored = await prisma.prediction.findMany({ where: { matchId: 'demo', userId: fan.user.id } });
     expect(stored).toHaveLength(1);
@@ -157,15 +172,16 @@ describe('Phase 5 contract — predictions, locking, scoring & leaderboard', () 
       .get('/api/matches/demo/predictions/current')
       .set('Authorization', `Bearer ${fan.token}`)
       .expect(200);
-    expect(current.body.myPrediction).toMatchObject({ id: first.body.prediction.id, bucket: 'HIGH', status: 'OPEN' });
+    expect(current.body.myPrediction).toMatchObject({ id: first.body.prediction.id, bucket: '11+', status: 'OPEN' });
 
     const wrongWindow = await submitPick(fan, 2, 'LOW');
     expect(wrongWindow.status).toBe(409);
     expect(wrongWindow.body.error.code).toBe('WINDOW_MISMATCH');
 
-    const wrongLoop = await submitPick(fan, 1, 'LOW', 1, 2);
-    expect(wrongLoop.status).toBe(409);
-    expect(wrongLoop.body.error.code).toBe('WINDOW_MISMATCH');
+    // A client-supplied loopNo is ignored: the server fills the current loop.
+    const withLegacyLoopNo = await submitPick(fan, 1, 'LOW', 1, { loopNo: 99 });
+    expect(withLegacyLoopNo.status).toBe(200);
+    expect(withLegacyLoopNo.body.prediction).toMatchObject({ loopNo: 1, bucket: '0-5' });
   });
 
   it('locks a pick on the first delivery of its over and rejects late submissions', async () => {
@@ -192,7 +208,7 @@ describe('Phase 5 contract — predictions, locking, scoring & leaderboard', () 
       .set('Authorization', `Bearer ${fan.token}`)
       .expect(200);
     expect(current.body.window).toMatchObject({ loopNo: 1, innings: 1, overNo: 2 });
-    expect(current.body.myPrediction).toMatchObject({ overNo: 2, bucket: 'LOW', status: 'OPEN' });
+    expect(current.body.myPrediction).toMatchObject({ overNo: 2, bucket: '0-5', status: 'OPEN' });
   });
 
   it('scores exact=10, adjacent=3, miss=0 once the over ends and never double-scores on later ticks', async () => {
@@ -251,9 +267,9 @@ describe('Phase 5 contract — predictions, locking, scoring & leaderboard', () 
       loopNo: 1,
       innings: 1,
       overNo: 1,
-      bucket: 'LOW',
+      bucket: '0-5',
       actualRuns,
-      actualBucket,
+      actualBucket: toApiPredictionBucket(actualBucket),
       points: expectedPoints[fanA.user.id],
       outcome: scorePrediction('LOW', actualRuns).outcome,
     });

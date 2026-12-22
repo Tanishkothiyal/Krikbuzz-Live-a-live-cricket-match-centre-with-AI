@@ -5,11 +5,10 @@ import {
   toBallView,
   type BallEventData,
   type MatchDef,
-  type MatchEventEnvelope,
 } from '@krikbuzz/shared';
 import type { PrismaBallWithCommentary } from '../matches/match.service';
 import { prismaBallToRecord } from '../matches/match.service';
-import { makeEvent } from './events';
+import { makeBallEvent, type BallEventEnvelope } from './events';
 
 /**
  * Rebuild the exact `ball` event payload for a stored delivery. Replay after a
@@ -20,7 +19,7 @@ export function buildBallEventFromRows(
   row: PrismaBallWithCommentary,
   allRows: PrismaBallWithCommentary[],
   def: MatchDef,
-): MatchEventEnvelope<BallEventData> {
+): BallEventEnvelope {
   const records = allRows.map(prismaBallToRecord);
   const record = prismaBallToRecord(row);
   const upTo = records.filter((b) => b.loopNo === row.loopNo && b.seq <= row.seq);
@@ -45,5 +44,5 @@ export function buildBallEventFromRows(
       completedOverNo: overEnded ? lastOver?.overNo ?? null : null,
     },
   };
-  return makeEvent('ball', def.id, data, row.seq);
+  return makeBallEvent(def.id, data, row.seq);
 }

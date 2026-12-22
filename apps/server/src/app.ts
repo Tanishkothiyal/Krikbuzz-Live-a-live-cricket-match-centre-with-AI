@@ -16,9 +16,10 @@ import { SummaryService } from './modules/ai/summary.service';
 import { createChatRouter } from './modules/chat/chat.routes';
 import { ChatService } from './modules/chat/chat.service';
 import { createMatchRouter } from './modules/matches/match.routes';
-import type { MatchService } from './modules/matches/match.service';
-import { createPredictionRouter } from './modules/predictions/prediction.routes';
+import { ensureDemoMatch, type MatchService } from './modules/matches/match.service';
+import { createLeaderboardRouter, createPredictionRouter } from './modules/predictions/prediction.routes';
 import { PredictionService } from './modules/predictions/prediction.service';
+import { Simulator } from './modules/simulator/simulator';
 import { MemoryRealtimeBackend, type RealtimeBackend } from './realtime';
 
 export interface AppDependencies {
@@ -33,6 +34,7 @@ export interface AppDependencies {
   chatService?: ChatService;
   askService?: AskService;
   summaryService?: SummaryService;
+  simulator?: Simulator;
 }
 
 export function createApp(deps: AppDependencies): Express {
@@ -62,6 +64,14 @@ export function createApp(deps: AppDependencies): Express {
       matchService,
       llm: defaultLlm(),
     });
+  const simulator =
+    deps.simulator ??
+    new Simulator({
+      prisma,
+      config,
+      backend,
+      logger: logger.child({ component: 'simulator' }),
+    });
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -78,13 +88,40 @@ export function createApp(deps: AppDependencies): Express {
     res.json({ status: 'ok', service: 'krikbuzz-api', instanceId: config.INSTANCE_ID, time: new Date().toISOString() });
   };
   app.get('/health', health);
-  app.get('/api/health', health);
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok' });
+  });
 
   app.use('/api/auth', createAuthRouter(auth, authMiddleware));
   app.use('/api/matches/:matchId/predictions', createPredictionRouter(predictionService, authMiddleware));
+  app.use('/api/matches/:matchId/leaderboard', createLeaderboardRouter(predictionService, authMiddleware));
   app.use('/api/matches/:matchId/chat', createChatRouter(chatService, authMiddleware));
   app.use('/api/matches/:matchId/ask', createAskRouter(askService, authMiddleware));
   app.use('/api/matches/:matchId/summary', createSummaryRouter(summaryService));
+
+  // Admin-only contract endpoint: safe while the scheduled simulator is running
+  // because ticks are serialised by the per-match advisory lock and coalesced
+  // in-process; concurrent calls cannot create duplicate sequence numbers.
+  app.post(
+    '/api/matches/:matchId/simulate',
+    authMiddleware.requireAuth,
+    authMiddleware.requireRole('ADMIN'),
+    async (req, res) => {
+      const matchId = String(req.params.matchId);
+      matchService.getMatchDef(matchId);
+      await ensureDemoMatch(prisma);
+      const tick = await simulator.forceTick();
+      res.json({
+        ok: true,
+        seq: tick.seq,
+        loopNo: tick.loopNo,
+        innings: tick.innings,
+        overNo: tick.overNo,
+        ball: tick.ballEvent.data.ball,
+      });
+    },
+  );
+
   app.use('/api/matches', createMatchRouter(matchService));
 
   // Admin-only diagnostic endpoint. Also proves role enforcement for every

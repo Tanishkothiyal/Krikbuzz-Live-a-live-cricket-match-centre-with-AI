@@ -69,7 +69,16 @@ describe('Phase 3 integration â€” WebSocket snapshot, live, reconnect repla
 
     const tick = await server.simulator.tickOnce();
     const ballEvent = await client.waitForBallSeq(1);
+    expect(ballEvent.type).toBe('ball');
+    expect(Number.isInteger(ballEvent.seq)).toBe(true);
     expect(ballEvent.seq).toBe(1);
+    // Contract root fields are exposed alongside the nested envelope data.
+    expect(ballEvent).toMatchObject({
+      matchId: 'demo',
+      innings: 1,
+      over: 1,
+      runs: tick.ballEvent.data.ball.totalRuns,
+    });
     const data = ballEvent.data as {
       ball: { seq: number; summary: string; label: string };
       score: { runs: number; legalBalls: number; lastSeq: number };

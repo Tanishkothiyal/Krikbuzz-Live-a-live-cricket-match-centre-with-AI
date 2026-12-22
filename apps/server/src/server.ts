@@ -129,6 +129,7 @@ export async function createKrikbuzzServer(options: CreateServerOptions = {}): P
     chatService,
     askService,
     summaryService,
+    simulator,
   });
   const httpServer = createHttpServer(app);
 

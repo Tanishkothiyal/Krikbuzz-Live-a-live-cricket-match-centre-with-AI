@@ -14,7 +14,6 @@ import { badRequest, conflict, notFound } from '../../lib/errors';
 import { prismaBallToRecord, type MatchService } from '../matches/match.service';
 
 export interface SubmitPredictionInput {
-  loopNo: number;
   innings: 1 | 2;
   overNo: number;
   bucket: PredictionBucket;
@@ -224,13 +223,18 @@ export class PredictionService {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      const overKey = `${matchId}:${input.loopNo}:${input.innings}:${input.overNo}`;
+      const initialState = await tx.matchState.findUnique({ where: { matchId } });
+      if (!initialState) throw notFound('Match not found.', 'MATCH_NOT_FOUND');
+      // The public contract omits loopNo: the server always fills the current
+      // loop itself. The active window check below still rejects stale opens.
+      const loopNo = initialState.currentLoopNo;
+      const overKey = `${matchId}:${loopNo}:${input.innings}:${input.overNo}`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('over'), hashtext(${overKey}))`;
 
       const firstBall = await tx.ball.findFirst({
         where: {
           matchId,
-          loopNo: input.loopNo,
+          loopNo,
           innings: input.innings,
           overNo: input.overNo,
         },
@@ -242,17 +246,20 @@ export class PredictionService {
 
       const state = await tx.matchState.findUnique({ where: { matchId } });
       if (!state) throw notFound('Match not found.', 'MATCH_NOT_FOUND');
+      if (state.currentLoopNo !== loopNo) {
+        throw conflict('That prediction window has closed or moved on.', 'WINDOW_MISMATCH');
+      }
       const currentRows = await tx.ball.findMany({
-        where: { matchId, loopNo: state.currentLoopNo },
+        where: { matchId, loopNo },
         orderBy: { seq: 'asc' },
       });
-      const scorecard = deriveScorecard(def, currentRows.map(prismaBallToRecord), state.currentLoopNo);
+      const scorecard = deriveScorecard(def, currentRows.map(prismaBallToRecord), loopNo);
       const activeWindow = getActivePredictionWindow(scorecard);
       if (!activeWindow) {
         throw conflict('There is no open prediction window right now.', 'NO_WINDOW');
       }
       if (
-        activeWindow.loopNo !== input.loopNo ||
+        activeWindow.loopNo !== loopNo ||
         activeWindow.innings !== input.innings ||
         activeWindow.overNo !== input.overNo
       ) {
@@ -266,7 +273,7 @@ export class PredictionService {
           userId_matchId_loopNo_innings_overNo: {
             userId,
             matchId,
-            loopNo: input.loopNo,
+            loopNo,
             innings: input.innings,
             overNo: input.overNo,
           },
@@ -290,7 +297,7 @@ export class PredictionService {
         data: {
           userId,
           matchId,
-          loopNo: input.loopNo,
+          loopNo,
           innings: input.innings,
           overNo: input.overNo,
           bucket: input.bucket,

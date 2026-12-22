@@ -1,15 +1,64 @@
-import type {
-  AskResponse,
-  BallWithCommentary,
-  ChatMessageDTO,
-  InningsSummaryDTO,
-  LeaderboardRow,
-  MatchSnapshot,
-  PredictionBucket,
-  PredictionDTO,
-  PredictionWindowResponse,
-  PublicUser,
+import {
+  fromApiPredictionBucket,
+  toApiPredictionBucket,
+  type ApiPredictionBucket,
+  type AskResponse,
+  type BallWithCommentary,
+  type ChatMessageDTO,
+  type InningsSummaryDTO,
+  type LeaderboardRow,
+  type MatchSnapshot,
+  type PredictionBucket,
+  type PredictionDTO,
+  type PredictionOption,
+  type PredictionResultDTO,
+  type PredictionWindow,
+  type PredictionWindowResponse,
+  type PublicUser,
 } from '@krikbuzz/shared';
+
+type WirePredictionDTO = Omit<PredictionDTO, 'bucket'> & { bucket: ApiPredictionBucket };
+type WirePredictionResultDTO = Omit<PredictionResultDTO, 'bucket' | 'actualBucket'> & {
+  bucket: ApiPredictionBucket;
+  actualBucket: ApiPredictionBucket;
+};
+type WirePredictionOption = Omit<PredictionOption, 'bucket'> & { bucket: ApiPredictionBucket };
+type WirePredictionWindow = Omit<PredictionWindow, 'options'> & { options: WirePredictionOption[] };
+type WirePredictionWindowResponse = Omit<PredictionWindowResponse, 'window' | 'myPrediction' | 'lastResult'> & {
+  window: WirePredictionWindow | null;
+  myPrediction: WirePredictionDTO | null;
+  lastResult: WirePredictionResultDTO | null;
+};
+
+function fromWirePrediction(prediction: WirePredictionDTO): PredictionDTO {
+  return { ...prediction, bucket: fromApiPredictionBucket(prediction.bucket) };
+}
+
+function fromWireWindow(window: WirePredictionWindow | null): PredictionWindow | null {
+  if (!window) return null;
+  return {
+    ...window,
+    options: window.options.map((option) => ({
+      ...option,
+      bucket: fromApiPredictionBucket(option.bucket),
+    })),
+  };
+}
+
+function fromWireWindowResponse(response: WirePredictionWindowResponse): PredictionWindowResponse {
+  return {
+    ...response,
+    window: fromWireWindow(response.window),
+    myPrediction: response.myPrediction ? fromWirePrediction(response.myPrediction) : null,
+    lastResult: response.lastResult
+      ? {
+          ...response.lastResult,
+          bucket: fromApiPredictionBucket(response.lastResult.bucket),
+          actualBucket: fromApiPredictionBucket(response.lastResult.actualBucket),
+        }
+      : null,
+  };
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -135,27 +184,39 @@ export const api = {
     );
   },
 
-  getPredictionWindow(matchId: string, token: string, signal?: AbortSignal): Promise<PredictionWindowResponse> {
-    return request<PredictionWindowResponse>(
+  async getPredictionWindow(matchId: string, token: string, signal?: AbortSignal): Promise<PredictionWindowResponse> {
+    const response = await request<WirePredictionWindowResponse>(
       `/api/matches/${encodeURIComponent(matchId)}/predictions/current`,
       { token, signal },
     );
+    return fromWireWindowResponse(response);
   },
 
-  submitPrediction(
+  async submitPrediction(
     matchId: string,
     token: string,
     input: { loopNo: number; innings: 1 | 2; overNo: number; bucket: PredictionBucket },
   ): Promise<{ prediction: PredictionDTO }> {
-    return request<{ prediction: PredictionDTO }>(
+    const response = await request<{ prediction: WirePredictionDTO }>(
       `/api/matches/${encodeURIComponent(matchId)}/predictions`,
-      { method: 'POST', token, body: input },
+      {
+        method: 'POST',
+        token,
+        // Contract: loopNo is filled by the server; `over` and the range label
+        // are the public wire names. UI code keeps the internal bucket enum.
+        body: {
+          innings: input.innings,
+          over: input.overNo,
+          bucket: toApiPredictionBucket(input.bucket),
+        },
+      },
     );
+    return { prediction: fromWirePrediction(response.prediction) };
   },
 
   getLeaderboard(matchId: string, token?: string | null, limit = 10): Promise<{ top: LeaderboardRow[]; me: LeaderboardRow | null }> {
     return request<{ top: LeaderboardRow[]; me: LeaderboardRow | null }>(
-      `/api/matches/${encodeURIComponent(matchId)}/predictions/leaderboard?limit=${limit}`,
+      `/api/matches/${encodeURIComponent(matchId)}/leaderboard?limit=${limit}`,
       { token },
     );
   },
@@ -170,7 +231,7 @@ export const api = {
   sendChat(matchId: string, token: string, body: string): Promise<{ message: ChatMessageDTO }> {
     return request<{ message: ChatMessageDTO }>(
       `/api/matches/${encodeURIComponent(matchId)}/chat`,
-      { method: 'POST', token, body: { body } },
+      { method: 'POST', token, body: { text: body } },
     );
   },
 

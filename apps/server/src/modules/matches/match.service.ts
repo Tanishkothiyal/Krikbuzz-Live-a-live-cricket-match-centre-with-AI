@@ -112,6 +112,38 @@ export class MatchService {
     }
   }
 
+  /** Public match directory. Always includes the seeded demo match. */
+  async listMatches(): Promise<
+    Array<{
+      id: string;
+      name: string;
+      venue: string;
+      oversPerInnings: number;
+      ballsPerOver: number;
+      teamAId: string;
+      teamBId: string;
+      loopNo: number;
+      lastSeq: number;
+    }>
+  > {
+    await ensureDemoMatch(this.prisma);
+    const matches = await this.prisma.match.findMany({
+      orderBy: { createdAt: 'asc' },
+      include: { state: true },
+    });
+    return matches.map((match) => ({
+      id: match.id,
+      name: match.name,
+      venue: match.venue,
+      oversPerInnings: match.oversPerInnings,
+      ballsPerOver: match.ballsPerOver,
+      teamAId: match.teamAId,
+      teamBId: match.teamBId,
+      loopNo: match.state?.currentLoopNo ?? 1,
+      lastSeq: match.state?.lastSeq ?? 0,
+    }));
+  }
+
   async getSnapshot(matchId: string, loopNoOverride?: number): Promise<MatchSnapshot> {
     const def = this.getMatchDef(matchId);
     const [match, state] = await Promise.all([
@@ -173,7 +205,14 @@ export class MatchService {
     });
   }
 
-  /** Ascending balls after a sequence number, used by WebSocket replay. */
+  /** Ascending balls after a sequence number, used by WebSocket replay and GET /balls?since=. */
+  async getBallsSince(matchId: string, sinceSeq: number, limit?: number): Promise<BallWithCommentary[]> {
+    const def = this.getMatchDef(matchId);
+    const rows = await this.getBallsAfter(matchId, sinceSeq, limit);
+    return rows.map((row) => toBallWithCommentary(row, def));
+  }
+
+  /** Added for contract replay: every ball with seq strictly greater than `sinceSeq`. */
   async getBallsAfter(matchId: string, sinceSeq: number, limit?: number): Promise<PrismaBallWithCommentary[]> {
     return this.prisma.ball.findMany({
       where: { matchId, seq: { gt: sinceSeq } },

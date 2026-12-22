@@ -24,7 +24,7 @@ import type { AppConfig } from '../../env';
 import { conflict } from '../../lib/errors';
 import type { Logger } from '../../lib/logger';
 import { matchChannel, type RealtimeBackend } from '../../realtime';
-import { makeEvent } from '../live/events';
+import { makeBallEvent, makeEvent } from '../live/events';
 import { prismaBallToRecord } from '../matches/match.service';
 import { generateDelivery } from './outcome';
 
@@ -107,7 +107,7 @@ export class Simulator {
   private leader = false;
   private lockTimer: NodeJS.Timeout | null = null;
   private tickTimer: NodeJS.Timeout | null = null;
-  private ticking = false;
+  private inFlight: Promise<TickResult> | null = null;
   private lastTickAt: string | null = null;
   private lastError: string | null = null;
 
@@ -228,10 +228,13 @@ export class Simulator {
   }
 
   private async runScheduledTick(): Promise<void> {
-    if (!this.leader || this.ticking || !this.scheduleTicks) return;
+    if (!this.leader || !this.scheduleTicks) return;
     const startedAt = Date.now();
     try {
-      await this.tickOnce();
+      // A forced tick from the admin endpoint may already be running; wait for
+      // that ball instead of overlapping, then continue the normal cadence.
+      if (this.inFlight) await this.inFlight;
+      else await this.tickOnce();
     } catch (err) {
       this.lastError = (err as Error).message;
       this.logger.error('simulator tick failed', { error: err instanceof Error ? err : String(err) });
@@ -246,15 +249,36 @@ export class Simulator {
   /** Run one tick as the leader. Throws if this instance does not hold the lock. */
   async tickOnce(): Promise<TickResult> {
     if (!this.leader) throw conflict('This instance is not the simulator leader.', 'NOT_LEADER');
-    if (this.ticking) throw conflict('A simulator tick is already running.', 'TICK_IN_PROGRESS');
-    this.ticking = true;
+    return this.runExclusiveTick();
+  }
+
+  /**
+   * Force one tick for the admin simulate endpoint. The DB advisory lock and
+   * in-process in-flight promise make this safe while the scheduled loop runs
+   * and make concurrent calls coalesce onto the same delivery (no duplicate seq).
+   */
+  async forceTick(): Promise<TickResult> {
+    return this.runExclusiveTick();
+  }
+
+  private async runExclusiveTick(): Promise<TickResult> {
+    if (this.inFlight) return this.inFlight;
+    const promise = (async () => {
+      try {
+        const txResult = await this.runTickTransaction();
+        this.lastTickAt = new Date().toISOString();
+        this.lastError = null;
+        return await this.publishTickEvents(txResult);
+      } catch (err) {
+        this.lastError = (err as Error).message;
+        throw err;
+      }
+    })();
+    this.inFlight = promise;
     try {
-      const txResult = await this.runTickTransaction();
-      this.lastTickAt = new Date().toISOString();
-      this.lastError = null;
-      return await this.publishTickEvents(txResult);
+      return await promise;
     } finally {
-      this.ticking = false;
+      if (this.inFlight === promise) this.inFlight = null;
     }
   }
 
@@ -487,7 +511,7 @@ export class Simulator {
   ): Promise<TickResult> {
     const channel = matchChannel(this.matchId);
     const { result, ballEventData, hookInfo, predictionChanged } = txResult;
-    const ballEvent = makeEvent('ball', this.matchId, ballEventData, result.seq);
+    const ballEvent = makeBallEvent(this.matchId, ballEventData, result.seq);
 
     try {
       await this.backend.publish(channel, JSON.stringify(ballEvent));

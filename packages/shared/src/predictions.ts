@@ -9,10 +9,35 @@ import type {
 export const PREDICTION_BUCKETS: PredictionBucket[] = ['LOW', 'MID', 'HIGH'];
 
 export const PREDICTION_OPTIONS: PredictionOption[] = [
-  { bucket: 'LOW', label: '0–5', range: '0–5 runs', hint: 'Tight over' },
-  { bucket: 'MID', label: '6–10', range: '6–10 runs', hint: 'Steady over' },
+  { bucket: 'LOW', label: '0-5', range: '0–5 runs', hint: 'Tight over' },
+  { bucket: 'MID', label: '6-10', range: '6–10 runs', hint: 'Steady over' },
   { bucket: 'HIGH', label: '11+', range: '11+ runs', hint: 'Big over' },
 ];
+
+/** Bucket values exposed by the public HTTP contract. */
+export type ApiPredictionBucket = '0-5' | '6-10' | '11+';
+
+export const API_PREDICTION_BUCKETS: ApiPredictionBucket[] = ['0-5', '6-10', '11+'];
+
+const BUCKET_TO_API: Record<PredictionBucket, ApiPredictionBucket> = {
+  LOW: '0-5',
+  MID: '6-10',
+  HIGH: '11+',
+};
+
+const API_TO_BUCKET: Record<ApiPredictionBucket, PredictionBucket> = {
+  '0-5': 'LOW',
+  '6-10': 'MID',
+  '11+': 'HIGH',
+};
+
+export function toApiPredictionBucket(bucket: PredictionBucket): ApiPredictionBucket {
+  return BUCKET_TO_API[bucket];
+}
+
+export function fromApiPredictionBucket(bucket: ApiPredictionBucket): PredictionBucket {
+  return API_TO_BUCKET[bucket];
+}
 
 export const POINTS_EXACT = 10;
 export const POINTS_ADJACENT = 3;
