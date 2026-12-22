@@ -8,6 +8,11 @@ import { createErrorHandler, notFoundHandler } from './middleware/error';
 import { createAuthMiddleware, type AuthMiddleware } from './middleware/auth';
 import { createAuthRouter } from './modules/auth/auth.routes';
 import type { AuthService } from './modules/auth/auth.service';
+import { createAskRouter } from './modules/ai/ask.routes';
+import { AskService } from './modules/ai/ask.service';
+import { createLlmClient } from './modules/ai/llm.client';
+import { createSummaryRouter } from './modules/ai/summary.routes';
+import { SummaryService } from './modules/ai/summary.service';
 import { createChatRouter } from './modules/chat/chat.routes';
 import { ChatService } from './modules/chat/chat.service';
 import { createMatchRouter } from './modules/matches/match.routes';
@@ -26,6 +31,8 @@ export interface AppDependencies {
   predictionService?: PredictionService;
   backend?: RealtimeBackend;
   chatService?: ChatService;
+  askService?: AskService;
+  summaryService?: SummaryService;
 }
 
 export function createApp(deps: AppDependencies): Express {
@@ -35,6 +42,26 @@ export function createApp(deps: AppDependencies): Express {
   const chatService =
     deps.chatService ??
     new ChatService({ prisma, config, logger: logger.child({ component: 'chat' }), matchService, backend });
+  const defaultLlm = () =>
+    createLlmClient(config, logger.child({ component: 'llm' }));
+  const askService =
+    deps.askService ??
+    new AskService({
+      prisma,
+      config,
+      logger: logger.child({ component: 'ask' }),
+      matchService,
+      llm: defaultLlm(),
+    });
+  const summaryService =
+    deps.summaryService ??
+    new SummaryService({
+      prisma,
+      config,
+      logger: logger.child({ component: 'summary' }),
+      matchService,
+      llm: defaultLlm(),
+    });
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -56,6 +83,8 @@ export function createApp(deps: AppDependencies): Express {
   app.use('/api/auth', createAuthRouter(auth, authMiddleware));
   app.use('/api/matches/:matchId/predictions', createPredictionRouter(predictionService, authMiddleware));
   app.use('/api/matches/:matchId/chat', createChatRouter(chatService, authMiddleware));
+  app.use('/api/matches/:matchId/ask', createAskRouter(askService, authMiddleware));
+  app.use('/api/matches/:matchId/summary', createSummaryRouter(summaryService));
   app.use('/api/matches', createMatchRouter(matchService));
 
   // Admin-only diagnostic endpoint. Also proves role enforcement for every

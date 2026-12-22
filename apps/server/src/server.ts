@@ -6,7 +6,12 @@ import { loadConfig, type AppConfig } from './env';
 import { createLogger, silentLogger, type Logger } from './lib/logger';
 import { createAuthMiddleware } from './middleware/auth';
 import { AuthService } from './modules/auth/auth.service';
+import { AskService } from './modules/ai/ask.service';
+import { createLlmClient } from './modules/ai/llm.client';
+import { SummaryService } from './modules/ai/summary.service';
 import { ChatService } from './modules/chat/chat.service';
+import { ModerationService } from './modules/chat/moderation';
+import { CommentaryService } from './modules/commentary/commentary.service';
 import { LiveHub } from './modules/live/ws-hub';
 import { ensureDemoMatch, MatchService } from './modules/matches/match.service';
 import { PredictionService } from './modules/predictions/prediction.service';
@@ -41,6 +46,9 @@ export interface KrikbuzzServer {
   matchService: MatchService;
   predictionService: PredictionService;
   chatService: ChatService;
+  askService: AskService;
+  summaryService: SummaryService;
+  commentaryService: CommentaryService;
   simulator: Simulator;
   hub: LiveHub;
   started: boolean;
@@ -63,12 +71,40 @@ export async function createKrikbuzzServer(options: CreateServerOptions = {}): P
   const authMiddleware = createAuthMiddleware(auth);
   const matchService = new MatchService(prisma, config);
   const predictionService = new PredictionService(prisma, matchService);
+  const llm = createLlmClient(config, logger.child({ component: 'llm' }));
+  const moderation = new ModerationService(
+    llm,
+    config,
+    logger.child({ component: 'moderation' }),
+  );
   const chatService = new ChatService({
     prisma,
     config,
     logger: logger.child({ component: 'chat' }),
     matchService,
     backend,
+    moderation,
+  });
+  const commentaryService = new CommentaryService({
+    prisma,
+    config,
+    backend,
+    logger: logger.child({ component: 'commentary' }),
+    llm,
+  });
+  const askService = new AskService({
+    prisma,
+    config,
+    logger: logger.child({ component: 'ask' }),
+    matchService,
+    llm,
+  });
+  const summaryService = new SummaryService({
+    prisma,
+    config,
+    logger: logger.child({ component: 'summary' }),
+    matchService,
+    llm,
   });
 
   const simulator = new Simulator({
@@ -76,6 +112,9 @@ export async function createKrikbuzzServer(options: CreateServerOptions = {}): P
     config,
     backend,
     logger,
+    hooks: {
+      onBall: (info) => commentaryService.handleBall(info),
+    },
   });
   const hub = new LiveHub({ matchService, backend, config, logger });
   const app = createApp({
@@ -88,6 +127,8 @@ export async function createKrikbuzzServer(options: CreateServerOptions = {}): P
     predictionService,
     backend,
     chatService,
+    askService,
+    summaryService,
   });
   const httpServer = createHttpServer(app);
 
@@ -106,6 +147,9 @@ export async function createKrikbuzzServer(options: CreateServerOptions = {}): P
     matchService,
     predictionService,
     chatService,
+    askService,
+    summaryService,
+    commentaryService,
     simulator,
     hub,
     get started() {

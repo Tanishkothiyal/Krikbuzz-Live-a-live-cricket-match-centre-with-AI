@@ -99,7 +99,14 @@ describe('Phase 3 integration â€” WebSocket snapshot, live, reconnect repla
     const caughtUp = await client.waitForType('caught_up');
     const ballMessages = client.messages.filter((m) => m.type === 'ball');
     expect(ballMessages.map((m) => m.seq)).toEqual([2, 3]);
-    expect(client.messages.map((m) => m.type)).toEqual(['ball', 'ball', 'caught_up']);
+    expect(client.messages.map((m) => m.type).at(-1)).toBe('caught_up');
+    // Commentary is a separate async event carrying the same ball seq.
+    const commentaryMessages = client.messages.filter((m) => m.type === 'commentary');
+    for (const message of commentaryMessages) {
+      expect([2, 3]).toContain(message.seq);
+      expect((message.data as { seq: number }).seq).toBe(message.seq);
+    }
+    expect(new Set(commentaryMessages.map((m) => m.seq)).size).toBe(commentaryMessages.length);
     const data = caughtUp.data as {
       replayedBalls: number;
       lastSeq: number;
@@ -149,7 +156,12 @@ describe('Phase 3 integration â€” WebSocket snapshot, live, reconnect repla
     const data = caughtUp.data as { replayedBalls: number; lastSeq: number };
     expect(data.replayedBalls).toBe(2);
     expect(data.lastSeq).toBe(3);
-    expect(client.messages.map((m) => m.type)).toEqual(['ball', 'ball', 'caught_up']);
+    expect(client.messages.map((m) => m.type).at(-1)).toBe('caught_up');
+    const commentaryMessages = client.messages.filter((m) => m.type === 'commentary');
+    expect(new Set(commentaryMessages.map((m) => m.seq)).size).toBe(commentaryMessages.length);
+    for (const message of commentaryMessages) {
+      expect([2, 3]).toContain(message.seq);
+    }
     server.matchService.getBallsAfter = original;
   });
 
