@@ -1,0 +1,151 @@
+name: krikbuzz
+
+# Shared API configuration. Secrets come from the environment / root .env only.
+x-api-env: &api-env
+  NODE_ENV: production
+  PORT: "4000"
+  WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:5173,http://localhost:8080}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DATABASE_URL: postgresql://${POSTGRES_USER:-krikbuzz}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-krikbuzz}?schema=public
+  REDIS_URL: redis://redis:6379
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (use a long random value)}
+  JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+  BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-12}
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+  ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+  SIMULATOR_ENABLED: "true"
+  SIM_TICK_MS: ${SIM_TICK_MS:-2500}
+  SIM_LOCK_TTL_MS: ${SIM_LOCK_TTL_MS:-3000}
+  SIM_LOCK_RENEW_MS: ${SIM_LOCK_RENEW_MS:-750}
+  WS_HEARTBEAT_MS: ${WS_HEARTBEAT_MS:-15000}
+  WS_MAX_BUFFERED_BYTES: ${WS_MAX_BUFFERED_BYTES:-524288}
+  CHAT_RATE_LIMIT: ${CHAT_RATE_LIMIT:-5}
+  CHAT_RATE_WINDOW_MS: ${CHAT_RATE_WINDOW_MS:-10000}
+  # local needs no key; set LLM_PROVIDER=gemini|groq and the matching key to enable AI.
+  LLM_PROVIDER: ${LLM_PROVIDER:-local}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  GROQ_MODEL: ${GROQ_MODEL:-llama-3.1-8b-instant}
+  LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-4000}
+  COMMENTARY_TIMEOUT_MS: ${COMMENTARY_TIMEOUT_MS:-2500}
+  MODERATION_TIMEOUT_MS: ${MODERATION_TIMEOUT_MS:-2500}
+
+x-api-service: &api-service
+  image: krikbuzz-api:local
+  build:
+    context: .
+    dockerfile: Dockerfile.api
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+  healthcheck:
+    test:
+      [
+        "CMD",
+        "node",
+        "-e",
+        "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+      ]
+    interval: 10s
+    timeout: 3s
+    retries: 10
+    start_period: 10s
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-krikbuzz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-krikbuzz}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-krikbuzz} -d ${POSTGRES_DB:-krikbuzz}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  # One-shot: applies committed Prisma migrations, then idempotently seeds the
+  # demo match and (if ADMIN_EMAIL + ADMIN_PASSWORD are set) the admin account.
+  migrate:
+    image: krikbuzz-api:local
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    environment: *api-env
+    command:
+      [
+        "sh",
+        "-c",
+        "npm run db:migrate -w @krikbuzz/server && npm run db:seed -w @krikbuzz/server",
+      ]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Two identical API + WebSocket instances share Redis and Postgres. Both try
+  # to acquire the expiring Redis leader lock (`krikbuzz:lock:simulator:demo`);
+  # only the lock holder runs the 2.5s simulator tick loop.
+  api1:
+    <<: *api-service
+    environment:
+      <<: *api-env
+      INSTANCE_ID: api-1
+    ports:
+      - "127.0.0.1:4000:4000"
+
+  api2:
+    <<: *api-service
+    environment:
+      <<: *api-env
+      INSTANCE_ID: api-2
+    ports:
+      - "127.0.0.1:4001:4000"
+
+  # Static Vite build + nginx reverse proxy: serves the UI and load-balances
+  # REST + WebSocket traffic across api1/api2 on one origin.
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        VITE_API_BASE_URL: ""
+        VITE_WS_URL: ""
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      api1:
+        condition: service_healthy
+      api2:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
