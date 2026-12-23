@@ -48,7 +48,6 @@ A mobile-first, real-time cricket match centre with AI: live scoreboard, ball-by
 - Prisma schema, committed initial migration, migration runner and idempotent demo/admin seed.
 - `RealtimeBackend` abstraction with Redis and in-memory implementations.
 - Docker Compose definition containing PostgreSQL, Redis, migrate/seed job, two API replicas and nginx web proxy.
-- `.env.example` documenting all supported environment variables.
 
 ## Verification completed
 
